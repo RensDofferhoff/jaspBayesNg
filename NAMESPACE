@@ -1,0 +1,32 @@
+# Core math, BF recoding/headers, and Vovk-Sellke MPR
+export(jb_safe_exp)
+export(jb_logsumexp)
+export(jb_logaddexp)
+export(jb_normalize_hypothesis)
+export(jb_recode_bf)
+export(jb_bf_header)
+export(jb_bf_incl_header)
+export(jb_vovk_sellke_mpr)
+
+# Log-space BMA & inclusion Bayes factors
+export(jb_compute_model_posteriors)
+export(jb_inclusion_bfs)
+export(jb_matched_inclusion_bfs)
+export(jb_select_bma_models)
+export(jb_omitted_mass_footnote)
+
+# Posterior summaries & weighted quantiles
+export(jb_hpd_interval)
+export(jb_equal_tailed_interval)
+export(jb_summarize_posterior_draws)
+export(jb_weighted_quantiles)
+
+# Shared JASP Bayesian workflows & deterministic helpers
+export(jb_compute_model_prior_weights)
+export(jb_exact_marginal_prior_incl)
+export(jb_westfall_prior_odds)
+export(jb_westfall_post_hoc_footnote)
+export(jb_sequential_checkpoints)
+export(jb_make_prior_width_grid)
+export(jb_make_correlation_kappa_grid)
+export(jb_beta_gt_prob_log)

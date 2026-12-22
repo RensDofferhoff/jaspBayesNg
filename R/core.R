@@ -1,0 +1,131 @@
+# Core numeric, BF display/header, and Vovk-Sellke MPR helpers for `jaspBayesNg`.
+
+#' Overflow-safe elementwise exponential matching `jasp_bayes.safe_exp`.
+#' @export
+jb_safe_exp <- function(x) {
+  xv <- as.numeric(x)
+  out <- numeric(length(xv))
+  for (i in seq_along(xv)) {
+    v <- xv[i]
+    if (is.na(v)) {
+      out[i] <- NA_real_
+    } else if (v >= 709.78) {
+      out[i] <- Inf
+    } else if (v <= -745.0) {
+      out[i] <- 0.0
+    } else {
+      out[i] <- exp(v)
+    }
+  }
+  out
+}
+
+#' Overflow-safe log-sum-exp over numeric vector (returns `-Inf` if empty or all `-Inf`).
+#' @export
+jb_logsumexp <- function(x) {
+  xv <- as.numeric(x)
+  if (length(xv) == 0L) return(-Inf)
+  if (any(is.na(xv))) return(NA_real_)
+  if (any(xv == Inf)) return(Inf)
+  fin <- xv[is.finite(xv)]
+  if (length(fin) == 0L) return(-Inf)
+  m <- max(fin)
+  m + log(sum(exp(fin - m)))
+}
+
+#' Vectorized exact log(exp(a) + exp(b)) without overflow or cancellation.
+#' @export
+jb_logaddexp <- function(a, b) {
+  a <- as.numeric(a)
+  b <- as.numeric(b)
+  n <- max(length(a), length(b))
+  if (n == 0L) return(numeric(0))
+  a <- rep_len(a, n)
+  b <- rep_len(b, n)
+  out <- numeric(n)
+  for (i in seq_len(n)) {
+    ai <- a[i]; bi <- b[i]
+    if (is.na(ai) || is.na(bi)) {
+      out[i] <- NA_real_
+    } else if (ai == -Inf) {
+      out[i] <- bi
+    } else if (bi == -Inf) {
+      out[i] <- ai
+    } else if (ai == Inf || bi == Inf) {
+      out[i] <- Inf
+    } else {
+      hi <- max(ai, bi)
+      lo <- min(ai, bi)
+      out[i] <- hi + log1p(exp(lo - hi))
+    }
+  }
+  out
+}
+
+#' Normalize JASP alternative option strings to `"two-sided"`, `"greater"`, or `"less"`.
+#' @export
+jb_normalize_hypothesis <- function(alt) {
+  s <- tolower(trimws(as.character(alt)[1L]))
+  if (s %in% c("greater", "right", "positive", "plus", "hplus")) return("greater")
+  if (s %in% c("less", "left", "negative", "minus", "hminus")) return("less")
+  "two-sided"
+}
+
+#' Convert raw `BF10` (or exact `log_bf10`) into requested display scale (`BF10`, `BF01`, `LogBF10`).
+#'
+#' Vectorized wrapper around `jaspGraphsNg::jg_bf_display_value(..., allow_nan = TRUE)`.
+#' @export
+jb_recode_bf <- function(bf10 = NA_real_, bf_type = "BF10", log_bf10 = NULL) {
+  bt <- as.character(bf_type)[1L]
+  if (!(bt %in% c("BF10", "BF01", "LogBF10"))) bt <- "BF10"
+  n <- max(length(bf10), if (is.null(log_bf10)) 0L else length(log_bf10))
+  if (n == 0L) return(numeric(0))
+  b_vec <- rep_len(as.numeric(bf10), n)
+  l_vec <- if (is.null(log_bf10)) rep(NA_real_, n) else rep_len(as.numeric(log_bf10), n)
+  out <- numeric(n)
+  for (i in seq_len(n)) {
+    li <- if (is.na(l_vec[i])) NULL else l_vec[i]
+    out[i] <- jaspGraphsNg::jg_bf_display_value(
+      b_vec[i], bf_type = bt, log_bf10 = li, allow_nan = TRUE
+    )
+  }
+  out
+}
+
+#' Return formatted Bayes factor column header via `jaspGraphsNg::jg_bf_symbol`.
+#' @export
+jb_bf_header <- function(bf_type = "BF10", alternative = "two-sided") {
+  bt <- as.character(bf_type)[1L]
+  if (!(bt %in% c("BF10", "BF01", "LogBF10"))) bt <- "BF10"
+  jaspGraphsNg::jg_bf_symbol(bt, hypothesis = jb_normalize_hypothesis(alternative))
+}
+
+#' Return formatted inclusion Bayes factor column header via `jaspGraphsNg::jg_bf_incl_symbol`.
+#' @export
+jb_bf_incl_header <- function(bf_type = "BF10") {
+  bt <- as.character(bf_type)[1L]
+  if (!(bt %in% c("BF10", "BF01", "LogBF10"))) bt <- "BF10"
+  jaspGraphsNg::jg_bf_incl_symbol(bt)
+}
+
+#' Vectorized Vovk-Sellke Maximum p-Ratio upper bound on BF10: `1 / (-e * p * ln(p))` for `0 < p < 1/e`.
+#' @export
+jb_vovk_sellke_mpr <- function(p) {
+  pv <- as.numeric(p)
+  inv_e <- exp(-1.0)
+  e_val <- exp(1.0)
+  out <- numeric(length(pv))
+  for (i in seq_along(pv)) {
+    x <- pv[i]
+    if (!is.finite(x) || x < 0.0) {
+      out[i] <- NA_real_
+    } else if (x <= 0.0) {
+      out[i] <- Inf
+    } else if (x >= inv_e) {
+      out[i] <- 1.0
+    } else {
+      out[i] <- 1.0 / (-e_val * x * log(x))
+    }
+  }
+  out
+}

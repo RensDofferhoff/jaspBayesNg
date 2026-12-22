@@ -1,0 +1,27 @@
+Package: jaspBayesNg
+Title: Shared Bayesian Statistical Workflows for NEO JASP R NG Modules
+Version: 0.1.0
+Authors@R: person("JASP", "Team", email = "dev@jasp-stats.org", role = c("aut", "cre"))
+Description: Pure-R cross-module Bayesian workflow layer for NEO JASP R NG
+    modules (log-space BMA model posteriors and inclusion Bayes factors,
+    Mathot matched-model inclusion BFs, cumulative-mass BMA selection,
+    Chen-Shao HPD & equal-tailed posterior summaries, model-prior weights,
+    Westfall multiplicity prior odds, deterministic 2x2 Beta-comparison
+    directional probabilities, Vovk-Sellke MPR, and sequential/robustness
+    grid helpers). Clean R sibling to python/packages/jasp-bayes.
+License: GPL (>= 3)
+Encoding: UTF-8
+RoxygenNote: 7.3.2
+Imports:
+    jaspGraphsNg,
+    jaspNg,
+    stats
+Suggests:
+    testthat
+Depends:
+    R (>= 4.1.0)
+Config/testthat/edition: 3
+URL: https://github.com/RensDofferhoff/jaspBayesNg
+Remotes:
+    RensDofferhoff/jaspNg,
+    RensDofferhoff/jaspGraphsNg
