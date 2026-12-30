@@ -62,6 +62,84 @@ jb_logaddexp <- function(a, b) {
   out
 }
 
+#' Compute shift-invariant log-space posterior hypothesis probabilities `P(H_i | data)`.
+#'
+#' Exact R mirror of `jasp_bayes.compute_php_from_log_bfs`. Given log Bayes factors `log_bfs`
+#' (relative to any common baseline) and arbitrary non-negative `prior_weights` (defaulting to
+#' equal weights when `NULL`), evaluates:
+#'
+#' `P(H_i | data) = w_i * exp(log_bf_i) / sum_j w_j * exp(log_bf_j)`
+#'
+#' strictly in log-space after subtracting the maximum finite log-unnormalized weight so
+#' extreme log-BFs (e.g. `+/-1000`) neither overflow nor underflow. Hypotheses with zero
+#' prior weight always receive posterior probability `0.0` (even when `log_bf_i` is `+Inf`).
+#'
+#' @param log_bfs 1-dimensional numeric vector of log Bayes factors (or log marginal likelihoods).
+#' @param prior_weights Optional 1-dimensional numeric vector of finite non-negative prior weights
+#'   with at least one strictly positive entry (normalized internally without overflow).
+#' @return Numeric vector of posterior hypothesis probabilities of the same length as `log_bfs`.
+#' @export
+jb_compute_php_from_log_bfs <- function(log_bfs, prior_weights = NULL) {
+  if (!is.null(dim(log_bfs)) && length(dim(log_bfs)) > 1L) {
+    stop("log_bfs must be a 1-dimensional numeric vector.", call. = FALSE)
+  }
+  lbf <- as.numeric(log_bfs)
+  n <- length(lbf)
+  if (n == 0L) {
+    if (!is.null(prior_weights) && length(prior_weights) != 0L) {
+      stop(
+        sprintf("Prior weights length (%d) does not match log_bfs length (0).", length(prior_weights)),
+        call. = FALSE
+      )
+    }
+    return(numeric(0))
+  }
+
+  if (is.null(prior_weights)) {
+    priors <- rep(1.0 / n, n)
+  } else {
+    if (!is.null(dim(prior_weights)) && length(dim(prior_weights)) > 1L) {
+      stop("prior_weights must be a 1-dimensional numeric vector.", call. = FALSE)
+    }
+    w <- as.numeric(prior_weights)
+    if (length(w) != n) {
+      stop(
+        sprintf("Prior weights length (%d) does not match log_bfs length (%d).", length(w), n),
+        call. = FALSE
+      )
+    }
+    if (any(!is.finite(w)) || any(w < 0.0)) {
+      stop("Prior weights must be finite and non-negative.", call. = FALSE)
+    }
+    w_max <- max(w)
+    if (w_max <= 0.0) {
+      stop("Prior weights must sum to a strictly positive value.", call. = FALSE)
+    }
+    w_scaled <- w / w_max
+    priors <- w_scaled / sum(w_scaled)
+  }
+
+  pos_inf <- (priors > 0.0) & !is.na(lbf) & is.infinite(lbf) & (lbf > 0.0)
+  if (any(pos_inf)) {
+    w_inf_sum <- sum(priors[pos_inf])
+    out <- numeric(n)
+    out[pos_inf] <- priors[pos_inf] / w_inf_sum
+    return(out)
+  }
+
+  log_unnorm <- rep(-Inf, n)
+  active <- (priors > 0.0) & is.finite(lbf)
+  log_unnorm[active] <- lbf[active] + log(priors[active])
+  lse <- jb_logsumexp(log_unnorm)
+  if (!is.finite(lse)) {
+    return(numeric(n))
+  }
+  out <- numeric(n)
+  fin_u <- is.finite(log_unnorm)
+  out[fin_u] <- jb_safe_exp(log_unnorm[fin_u] - lse)
+  out
+}
+
 #' Normalize JASP alternative option strings to `"two-sided"`, `"greater"`, or `"less"`.
 #' @export
 jb_normalize_hypothesis <- function(alt) {
