@@ -12,10 +12,17 @@ test_that("core math, BF recoding/headers, and Vovk-Sellke MPR match jasp-bayes"
 
   expect_equal(jb_bf_header("BF10", "twoSided"), "BF\u2081\u2080")
   expect_equal(jb_bf_header("BF01", "greater"), "BF\u2080\u208a")
+  expect_equal(jb_bf_header("logBF10"), "log(BF\u2081\u2080)")
+  expect_equal(jb_bf_header("log_bf10"), "log(BF\u2081\u2080)")
+  expect_equal(jb_bf_header("bf01"), "BF\u2080\u2081")
+  expect_equal(jb_bf_header("bf10"), "BF\u2081\u2080")
   expect_equal(jb_bf_incl_header("BF10"), "BF\u1d62\u2099c\u2097")
   expect_equal(jb_bf_incl_header("BF01"), "BF\u2091\u2093c\u2097")
   expect_equal(jb_bf_incl_header("LogBF10"), "log(BF\u1d62\u2099c\u2097)")
 
+  expect_equal(jb_recode_bf(10, bf_type = "logBF10"), log(10), tolerance = 1e-12)
+  expect_equal(jb_recode_bf(10, bf_type = "log_bf10"), log(10), tolerance = 1e-12)
+  expect_equal(jb_recode_bf(4, bf_type = "bf01"), 0.25, tolerance = 1e-12)
   expect_equal(jb_recode_bf(NA_real_, "BF10", log_bf10 = log(4)), 4, tolerance = 1e-12)
   expect_equal(jb_recode_bf(NA_real_, "BF01", log_bf10 = log(4)), 0.25, tolerance = 1e-12)
   expect_equal(jb_recode_bf(Inf, "LogBF10", log_bf10 = 1234.5), 1234.5)

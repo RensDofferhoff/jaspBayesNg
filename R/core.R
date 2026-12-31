@@ -158,8 +158,10 @@ jb_normalize_hypothesis <- function(alt) {
   if (is.null(bf_type) || length(bf_type) == 0L || is.na(bf_type[1L])) {
     return("BF10")
   }
-  bt <- as.character(bf_type)[1L]
-  if (bt %in% c("BF10", "BF01", "LogBF10")) return(bt)
+  bt <- tolower(trimws(as.character(bf_type)[1L]))
+  if (bt %in% c("logbf10", "log_bf10")) return("LogBF10")
+  if (bt == "bf01") return("BF01")
+  if (bt == "bf10") return("BF10")
   "BF10"
 }
 
