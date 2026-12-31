@@ -14,6 +14,8 @@ test_that("core math, BF recoding/headers, and Vovk-Sellke MPR match jasp-bayes"
   expect_equal(jb_bf_header("BF01", "greater"), "BF\u2080\u208a")
   expect_equal(jb_bf_header("logBF10"), "log(BF\u2081\u2080)")
   expect_equal(jb_bf_header("log_bf10"), "log(BF\u2081\u2080)")
+  expect_equal(jb_bf_header("log(BF)"), "log(BF\u2081\u2080)")
+  expect_equal(jb_bf_header("log(BF10)"), "log(BF\u2081\u2080)")
   expect_equal(jb_bf_header("bf01"), "BF\u2080\u2081")
   expect_equal(jb_bf_header("bf10"), "BF\u2081\u2080")
   expect_equal(jb_bf_incl_header("BF10"), "BF\u1d62\u2099c\u2097")
@@ -22,7 +24,13 @@ test_that("core math, BF recoding/headers, and Vovk-Sellke MPR match jasp-bayes"
 
   expect_equal(jb_recode_bf(10, bf_type = "logBF10"), log(10), tolerance = 1e-12)
   expect_equal(jb_recode_bf(10, bf_type = "log_bf10"), log(10), tolerance = 1e-12)
+  expect_equal(jb_recode_bf(10, bf_type = "log(BF)"), log(10), tolerance = 1e-12)
   expect_equal(jb_recode_bf(4, bf_type = "bf01"), 0.25, tolerance = 1e-12)
+  expect_equal(jb_recode_bf(NA_real_, "BF10", log_bf10 = numeric(0)), numeric(0))
+  expect_equal(jb_recode_bf(log_bf10 = numeric(0)), numeric(0))
+  expect_equal(jb_recode_bf(numeric(0), "BF10", log_bf10 = c(log(2), log(4))), c(2, 4), tolerance = 1e-12)
+  expect_equal(jb_recode_bf(numeric(0), "BF10"), numeric(0))
+  expect_true(is.na(jb_recode_bf()))
   expect_equal(jb_recode_bf(NA_real_, "BF10", log_bf10 = log(4)), 4, tolerance = 1e-12)
   expect_equal(jb_recode_bf(NA_real_, "BF01", log_bf10 = log(4)), 0.25, tolerance = 1e-12)
   expect_equal(jb_recode_bf(Inf, "LogBF10", log_bf10 = 1234.5), 1234.5)
@@ -707,6 +715,17 @@ test_that("jb_extract_draws_array normalizes 3D/2D/mcmc/mcmc.list/runjags/stanfi
   out_partial <- jb_extract_draws_array(raw_arr, pars = c("alpha", "nonexistent"))
   expect_equal(dimnames(out_partial)$parameters, "alpha")
   expect_error(jb_extract_draws_array(raw_arr, pars = c("does_not_exist")), "None of the requested parameters")
+
+  # Unindexed Stan/JAGS vector base-name matching (e.g. "z_raw" -> "z_raw[1]", "z_raw[2]")
+  vec_arr <- array(
+    rnorm(10L * 2L * 4L),
+    dim = c(10L, 2L, 4L),
+    dimnames = list(NULL, NULL, c("mu", "z_raw[1]", "z_raw[2]", "z_raw_extra"))
+  )
+  out_vec <- jb_extract_draws_array(vec_arr, pars = c("z_raw", "mu"))
+  expect_equal(dimnames(out_vec)$parameters, c("z_raw[1]", "z_raw[2]", "mu"))
+  out_vec_one <- jb_extract_draws_array(vec_arr, pars = c("z_raw[2]"))
+  expect_equal(dimnames(out_vec_one)$parameters, "z_raw[2]")
 
   # 2. 2D numeric matrix heuristics: named [iter, param] vs unnamed [iter, chain]
   mat_param <- cbind(alpha = rnorm(30L), beta = rnorm(30L))

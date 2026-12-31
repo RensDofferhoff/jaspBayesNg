@@ -159,7 +159,7 @@ jb_normalize_hypothesis <- function(alt) {
     return("BF10")
   }
   bt <- tolower(trimws(as.character(bf_type)[1L]))
-  if (bt %in% c("logbf10", "log_bf10")) return("LogBF10")
+  if (bt %in% c("logbf10", "log_bf10", "log(bf)", "log(bf10)")) return("LogBF10")
   if (bt == "bf01") return("BF01")
   if (bt == "bf10") return("BF10")
   "BF10"
@@ -171,10 +171,24 @@ jb_normalize_hypothesis <- function(alt) {
 #' @export
 jb_recode_bf <- function(bf10 = NA_real_, bf_type = "BF10", log_bf10 = NULL) {
   bt <- .jb_normalize_bf_type(bf_type)
-  n <- max(length(bf10), if (is.null(log_bf10)) 0L else length(log_bf10))
-  if (n == 0L) return(numeric(0))
-  b_vec <- rep_len(as.numeric(bf10), n)
-  l_vec <- if (is.null(log_bf10)) rep(NA_real_, n) else rep_len(as.numeric(log_bf10), n)
+  b_missing <- missing(bf10) || is.null(bf10)
+  l_missing <- is.null(log_bf10)
+  if (!l_missing && length(log_bf10) == 0L && (b_missing || length(bf10) == 0L || (length(bf10) == 1L && is.na(bf10[1L])))) {
+    return(numeric(0))
+  }
+  if (!b_missing && length(bf10) == 0L && l_missing) {
+    return(numeric(0))
+  }
+  if (!b_missing && length(bf10) == 0L && !l_missing) {
+    b_missing <- TRUE
+  }
+  n <- max(
+    if (b_missing) 0L else length(bf10),
+    if (l_missing) 0L else length(log_bf10)
+  )
+  if (n == 0L) return(NA_real_)
+  b_vec <- if (b_missing) rep(NA_real_, n) else rep_len(as.numeric(bf10), n)
+  l_vec <- if (l_missing || length(log_bf10) == 0L) rep(NA_real_, n) else rep_len(as.numeric(log_bf10), n)
   out <- numeric(n)
   for (i in seq_len(n)) {
     li <- if (is.na(l_vec[i])) NULL else l_vec[i]

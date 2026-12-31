@@ -179,7 +179,16 @@
     if (length(pars_chr) == 0L) {
       stop("`pars` must be NULL or a non-empty character vector of parameter names.", call. = FALSE)
     }
-    matched <- unique(pars_chr[pars_chr %in% param_nms])
+    matched <- character(0)
+    for (p in pars_chr) {
+      if (p %in% param_nms) {
+        matched <- c(matched, p)
+      } else if (!grepl("[", p, fixed = TRUE)) {
+        pref_hits <- param_nms[startsWith(param_nms, paste0(p, "["))]
+        if (length(pref_hits) > 0L) matched <- c(matched, pref_hits)
+      }
+    }
+    matched <- unique(matched)
     if (length(matched) == 0L) {
       preview <- param_nms[seq_len(min(length(param_nms), 10L))]
       stop(
