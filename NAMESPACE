@@ -22,6 +22,10 @@ export(jb_equal_tailed_interval)
 export(jb_summarize_posterior_draws)
 export(jb_weighted_quantiles)
 
+# Pure-R MCMC diagnostics & pointer-free draw extraction
+export(jb_mcmc_diagnostics)
+export(jb_extract_draws_array)
+
 # Shared JASP Bayesian workflows & deterministic helpers
 export(jb_compute_model_prior_weights)
 export(jb_exact_marginal_prior_incl)

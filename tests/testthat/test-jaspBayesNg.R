@@ -450,6 +450,344 @@ test_that("jaspBayesNg DESCRIPTION keeps zero heavy CRAN Bayesian engine depende
   expect_length(linking, 0L)
 
   all_deps <- c(imports, suggests, depends, linking)
-  forbidden <- c("BayesFactor", "BAS", "rstanarm", "bsts", "BART", "RoBTT", "BFpack", "abtest", "rstan", "brms")
+  forbidden <- c("BayesFactor", "BAS", "rstanarm", "bsts", "BART", "RoBTT", "BFpack", "abtest", "rstan", "brms", "coda", "rjags", "runjags")
   expect_length(intersect(all_deps, forbidden), 0L)
+})
+
+test_that("jb_bf_header and jb_bf_incl_header support directional hypotheses with exact Unicode parity", {
+  # Default calls preserve 100% existing two-sided output
+  expect_equal(jb_bf_header(), jaspGraphsNg::jg_bf_symbol("BF10", "two-sided"))
+  expect_equal(jb_bf_incl_header(), jaspGraphsNg::jg_bf_incl_symbol("BF10"))
+
+  # jb_normalize_hypothesis supports "+", "-", "plus", "minus", NULL
+  expect_equal(jb_normalize_hypothesis(NULL), "two-sided")
+  expect_equal(jb_normalize_hypothesis("plus"), "greater")
+  expect_equal(jb_normalize_hypothesis("+"), "greater")
+  expect_equal(jb_normalize_hypothesis("minus"), "less")
+  expect_equal(jb_normalize_hypothesis("-"), "less")
+
+  # All 3 bf_types x (NULL, two-sided, greater/plus/+, less/minus/-) for jb_bf_header
+  bf_types <- c("BF10", "BF01", "LogBF10")
+  for (bt in bf_types) {
+    expect_equal(jb_bf_header(bt, hypothesis = NULL), jaspGraphsNg::jg_bf_symbol(bt, "two-sided"))
+    expect_equal(jb_bf_header(bt, hypothesis = "two-sided"), jaspGraphsNg::jg_bf_symbol(bt, "two-sided"))
+    expect_equal(jb_bf_header(bt, hypothesis = "greater"), jaspGraphsNg::jg_bf_symbol(bt, "greater"))
+    expect_equal(jb_bf_header(bt, hypothesis = "plus"), jaspGraphsNg::jg_bf_symbol(bt, "greater"))
+    expect_equal(jb_bf_header(bt, hypothesis = "+"), jaspGraphsNg::jg_bf_symbol(bt, "greater"))
+    expect_equal(jb_bf_header(bt, hypothesis = "less"), jaspGraphsNg::jg_bf_symbol(bt, "less"))
+    expect_equal(jb_bf_header(bt, hypothesis = "minus"), jaspGraphsNg::jg_bf_symbol(bt, "less"))
+    expect_equal(jb_bf_header(bt, hypothesis = "-"), jaspGraphsNg::jg_bf_symbol(bt, "less"))
+    # Legacy named `alternative` parameter remains 100% backwards-compatible
+    expect_equal(jb_bf_header(bf_type = bt, alternative = "greater"), jaspGraphsNg::jg_bf_symbol(bt, "greater"))
+    expect_equal(jb_bf_header(bf_type = bt, alternative = "less"), jaspGraphsNg::jg_bf_symbol(bt, "less"))
+  }
+
+  # Explicit Unicode codepoint verification for directional BF headers
+  expect_equal(jb_bf_header("BF10", "greater"), "BF\u208a\u2080")
+  expect_equal(jb_bf_header("BF01", "greater"), "BF\u2080\u208a")
+  expect_equal(jb_bf_header("LogBF10", "greater"), "log(BF\u208a\u2080)")
+  expect_equal(jb_bf_header("BF10", "less"), "BF\u208b\u2080")
+  expect_equal(jb_bf_header("BF01", "less"), "BF\u2080\u208b")
+  expect_equal(jb_bf_header("LogBF10", "less"), "log(BF\u208b\u2080)")
+
+  # All 3 bf_types x (NULL, two-sided, greater/plus/+, less/minus/-) for jb_bf_incl_header
+  for (bt in bf_types) {
+    expect_equal(jb_bf_incl_header(bt, hypothesis = NULL), jaspGraphsNg::jg_bf_incl_symbol(bt))
+    expect_equal(jb_bf_incl_header(bt, hypothesis = "two-sided"), jaspGraphsNg::jg_bf_incl_symbol(bt))
+  }
+  expect_equal(jb_bf_incl_header("BF10", "greater"), "BF\u1d62\u2099c\u2097\u208a")
+  expect_equal(jb_bf_incl_header("BF10", "plus"), "BF\u1d62\u2099c\u2097\u208a")
+  expect_equal(jb_bf_incl_header("BF10", "+"), "BF\u1d62\u2099c\u2097\u208a")
+  expect_equal(jb_bf_incl_header("BF01", "greater"), "BF\u2091\u2093c\u2097\u208a")
+  expect_equal(jb_bf_incl_header("LogBF10", "greater"), "log(BF\u1d62\u2099c\u2097\u208a)")
+
+  expect_equal(jb_bf_incl_header("BF10", "less"), "BF\u1d62\u2099c\u2097\u208b")
+  expect_equal(jb_bf_incl_header("BF10", "minus"), "BF\u1d62\u2099c\u2097\u208b")
+  expect_equal(jb_bf_incl_header("BF10", "-"), "BF\u1d62\u2099c\u2097\u208b")
+  expect_equal(jb_bf_incl_header("BF01", "less"), "BF\u2091\u2093c\u2097\u208b")
+  expect_equal(jb_bf_incl_header("LogBF10", "less"), "log(BF\u1d62\u2099c\u2097\u208b)")
+})
+
+test_that("jb_mcmc_diagnostics computes accurate split-Rhat, bulk ESS, MCSE, intervals, and ACF across input shapes", {
+  set.seed(2026)
+
+  # 1. Well-mixed iid chains in a 3D array [iter, chain, param]
+  n_iter <- 500L
+  n_chains <- 4L
+  n_total <- n_iter * n_chains
+  arr <- array(
+    c(rnorm(n_total, mean = 2.0, sd = 0.5), rgamma(n_total, shape = 2.0, rate = 1.0)),
+    dim = c(n_iter, n_chains, 2L),
+    dimnames = list(
+      iterations = as.character(seq_len(n_iter)),
+      chains     = paste0("chain:", seq_len(n_chains)),
+      parameters = c("mu", "sigma")
+    )
+  )
+
+  diag_hpd <- jb_mcmc_diagnostics(arr, ci_level = 0.95, max_lag = 20L, interval_type = "hpd")
+  diag_eti <- jb_mcmc_diagnostics(arr, ci_level = 0.95, max_lag = 20L, interval_type = "eti")
+
+  expect_s3_class(diag_hpd$summary, "data.frame")
+  expect_s3_class(diag_hpd$acf, "data.frame")
+  expect_equal(
+    names(diag_hpd$summary),
+    c("parameter", "mean", "sd", "median", "ci_lower", "ci_upper", "rhat", "ess", "mcse", "n_iter", "n_chains")
+  )
+  expect_equal(names(diag_hpd$acf), c("parameter", "chain", "lag", "acf"))
+  expect_equal(diag_hpd$summary$parameter, c("mu", "sigma"))
+  expect_equal(diag_hpd$summary$n_iter, c(n_iter, n_iter))
+  expect_equal(diag_hpd$summary$n_chains, c(n_chains, n_chains))
+
+  # Well-mixed iid chains: rhat ~ 1.0, ess ~ n_total, mcse = sd / sqrt(ess)
+  expect_true(all(abs(diag_hpd$summary$rhat - 1.0) < 0.03))
+  expect_true(all(diag_hpd$summary$ess > 0.75 * n_total & diag_hpd$summary$ess <= n_total))
+  expect_equal(diag_hpd$summary$mcse, diag_hpd$summary$sd / sqrt(diag_hpd$summary$ess), tolerance = 1e-12)
+
+  # Intervals reuse jb_hpd_interval() and jb_equal_tailed_interval() identically
+  mu_draws <- as.numeric(arr[, , "mu"])
+  sg_draws <- as.numeric(arr[, , "sigma"])
+  expect_equal(c(diag_hpd$summary$ci_lower[1L], diag_hpd$summary$ci_upper[1L]), jb_hpd_interval(mu_draws, 0.95))
+  expect_equal(c(diag_eti$summary$ci_lower[2L], diag_eti$summary$ci_upper[2L]), jb_equal_tailed_interval(sg_draws, 0.95))
+  # Skewed Gamma(2, 1): HPD interval is strictly shorter than equal-tailed interval
+  hpd_width <- diag_hpd$summary$ci_upper[2L] - diag_hpd$summary$ci_lower[2L]
+  eti_width <- diag_eti$summary$ci_upper[2L] - diag_eti$summary$ci_lower[2L]
+  expect_true(hpd_width < eti_width)
+
+  # ACF dimensions and lag-0 identity
+  expect_equal(nrow(diag_hpd$acf), 2L * n_chains * 21L)
+  lag0 <- diag_hpd$acf[diag_hpd$acf$lag == 0L, ]
+  expect_equal(lag0$acf, rep(1.0, 2L * n_chains), tolerance = 1e-12)
+
+  # Optional exact cross-check against `posterior` when installed (no hard dep)
+  if (requireNamespace("posterior", quietly = TRUE)) {
+    ref_rhat <- posterior::rhat(arr[, , "mu"])
+    ref_ess <- min(n_total, max(1.0, posterior::ess_bulk(arr[, , "mu"])))
+    expect_equal(diag_hpd$summary$rhat[1L], ref_rhat, tolerance = 1e-10)
+    expect_equal(diag_hpd$summary$ess[1L], ref_ess, tolerance = 1e-10)
+  }
+
+  # 2. Non-converged shifted chains: rhat >> 1.1
+  shifted <- cbind(
+    rnorm(400L, mean = 0.0, sd = 1.0),
+    rnorm(400L, mean = 5.0, sd = 1.0),
+    rnorm(400L, mean = 10.0, sd = 1.0)
+  )
+  diag_shift <- jb_mcmc_diagnostics(shifted, param_name = "beta")
+  expect_equal(diag_shift$summary$parameter, "beta")
+  expect_true(diag_shift$summary$rhat > 2.0)
+  expect_true(diag_shift$summary$ess < 20.0)
+
+  # Scale-mismatched chains (same mean 0, sd 1 vs sd 6): folded split-Rhat catches it!
+  scale_bad <- cbind(
+    rnorm(500L, mean = 0.0, sd = 1.0),
+    rnorm(500L, mean = 0.0, sd = 6.0)
+  )
+  diag_scale <- jb_mcmc_diagnostics(scale_bad)
+  expect_equal(diag_scale$summary$parameter, "theta")
+  expect_true(diag_scale$summary$rhat > 1.2)
+
+  # 3. AR(1) chains: acf[lag == 1] ~ phi and ess << n_total
+  set.seed(77)
+  phi <- 0.85
+  sim_ar1 <- function(n, phi) {
+    eps <- rnorm(n)
+    y <- numeric(n)
+    y[1L] <- eps[1L] / sqrt(1.0 - phi^2)
+    for (t in 2L:n) y[t] <- phi * y[t - 1L] + eps[t]
+    y
+  }
+  ar_mat <- cbind(sim_ar1(1000L, phi), sim_ar1(1000L, phi), sim_ar1(1000L, phi))
+  diag_ar <- jb_mcmc_diagnostics(ar_mat, max_lag = 15L)
+  lag1_vals <- diag_ar$acf$acf[diag_ar$acf$lag == 1L]
+  expect_true(all(abs(lag1_vals - phi) < 0.06))
+  expect_true(diag_ar$summary$ess < 0.25 * length(ar_mat))
+  expect_true(diag_ar$summary$ess >= 1.0)
+
+  # 4. Constant chain edge case (zero variance across all chains)
+  const_mat <- matrix(3.5, nrow = 100L, ncol = 3L)
+  diag_const <- jb_mcmc_diagnostics(const_mat, max_lag = 5L)
+  expect_equal(diag_const$summary$mean, 3.5)
+  expect_equal(diag_const$summary$median, 3.5)
+  expect_equal(diag_const$summary$sd, 0.0)
+  expect_equal(diag_const$summary$ci_lower, 3.5)
+  expect_equal(diag_const$summary$ci_upper, 3.5)
+  expect_true(is.na(diag_const$summary$rhat))
+  expect_true(is.na(diag_const$summary$ess))
+  expect_true(is.na(diag_const$summary$mcse))
+  expect_equal(diag_const$acf$acf[diag_const$acf$lag == 0L], rep(1.0, 3L))
+  expect_true(all(is.na(diag_const$acf$acf[diag_const$acf$lag >= 1L])))
+
+  # Stuck distinct-constant chains (W == 0, B > 0) -> Inf rhat, small clamped ess
+  stuck_mat <- cbind(rep(0.0, 60L), rep(10.0, 60L))
+  diag_stuck <- jb_mcmc_diagnostics(stuck_mat, max_lag = 3L)
+  expect_true(is.infinite(diag_stuck$summary$rhat) && diag_stuck$summary$rhat > 0)
+  expect_true(is.finite(diag_stuck$summary$ess) && diag_stuck$summary$ess >= 1.0 && diag_stuck$summary$ess <= 120.0)
+
+  # 5. Single-chain inputs (plain numeric vector): stationary vs drifting
+  v_iid <- rnorm(600L, mean = -1.0, sd = 2.0)
+  diag_1ch <- jb_mcmc_diagnostics(v_iid, max_lag = 10L)
+  expect_equal(diag_1ch$summary$n_chains, 1L)
+  expect_equal(diag_1ch$summary$n_iter, 600L)
+  expect_true(is.finite(diag_1ch$summary$rhat) && abs(diag_1ch$summary$rhat - 1.0) < 0.05)
+  expect_true(is.finite(diag_1ch$summary$ess) && diag_1ch$summary$ess > 400.0 && diag_1ch$summary$ess <= 600.0)
+
+  v_drift <- seq(0.0, 10.0, length.out = 200L) + rnorm(200L, sd = 0.2)
+  diag_drift <- jb_mcmc_diagnostics(v_drift)
+  expect_true(diag_drift$summary$rhat > 1.5)
+
+  # 6. List of numeric vectors and list of numeric matrices (including reordered columns)
+  vec_list <- list(arr[, 1L, "mu"], arr[, 2L, "mu"], arr[, 3L, "mu"], arr[, 4L, "mu"])
+  diag_vlist <- jb_mcmc_diagnostics(vec_list, max_lag = 10L, param_name = "mu")
+  expect_equal(diag_vlist$summary$rhat, diag_hpd$summary$rhat[1L], tolerance = 1e-12)
+  expect_equal(diag_vlist$summary$ess, diag_hpd$summary$ess[1L], tolerance = 1e-12)
+
+  mat_list <- list(
+    cbind(mu = arr[, 1L, "mu"], sigma = arr[, 1L, "sigma"]),
+    cbind(sigma = arr[, 2L, "sigma"], mu = arr[, 2L, "mu"]),
+    cbind(mu = arr[, 3L, "mu"], sigma = arr[, 3L, "sigma"]),
+    cbind(mu = arr[, 4L, "mu"], sigma = arr[, 4L, "sigma"])
+  )
+  diag_mlist <- jb_mcmc_diagnostics(mat_list, max_lag = 20L)
+  expect_equal(diag_mlist$summary, diag_hpd$summary, tolerance = 1e-12)
+  expect_equal(diag_mlist$acf, diag_hpd$acf, tolerance = 1e-12)
+
+  # 7. Short chain edge cases: eff_max_lag clamping and n_iter < 4
+  short_2 <- matrix(c(1.0, 2.0, 1.5, 2.5), nrow = 2L, ncol = 2L)
+  diag_short <- jb_mcmc_diagnostics(short_2, max_lag = 30L)
+  expect_equal(max(diag_short$acf$lag), 1L)
+  expect_true(is.na(diag_short$summary$ess))
+  expect_true(is.na(diag_short$summary$mcse))
+
+  short_1ch <- c(1.0, 2.0, 3.0)
+  diag_short1 <- jb_mcmc_diagnostics(short_1ch, max_lag = 10L)
+  expect_equal(max(diag_short1$acf$lag), 2L)
+  expect_true(is.na(diag_short1$summary$rhat))
+  expect_true(is.na(diag_short1$summary$ess))
+})
+
+test_that("jb_extract_draws_array normalizes 3D/2D/mcmc/mcmc.list/runjags/stanfit cleanly and pointer-free", {
+  set.seed(101)
+  n_iter <- 40L
+  n_chains <- 3L
+  p_names <- c("alpha", "beta", "sigma")
+
+  raw_arr <- array(
+    rnorm(n_iter * n_chains * length(p_names)),
+    dim = c(n_iter, n_chains, length(p_names)),
+    dimnames = list(NULL, NULL, p_names)
+  )
+
+  # 1. 3D numeric array + pars subsetting (including single-param preserving 3D shape)
+  out_arr <- jb_extract_draws_array(raw_arr)
+  expect_true(is.array(out_arr) && identical(class(out_arr), "array"))
+  expect_equal(dim(out_arr), c(n_iter, n_chains, 3L))
+  expect_equal(names(dimnames(out_arr)), c("iterations", "chains", "parameters"))
+  expect_equal(dimnames(out_arr)$parameters, p_names)
+  expect_false(jaspNg::jasp_has_externalptr(out_arr))
+
+  out_sub <- jb_extract_draws_array(raw_arr, pars = c("sigma", "alpha"))
+  expect_equal(dim(out_sub), c(n_iter, n_chains, 2L))
+  expect_equal(dimnames(out_sub)$parameters, c("sigma", "alpha"))
+  expect_equal(out_sub[, , "sigma"], raw_arr[, , "sigma"], ignore_attr = TRUE)
+
+  out_one <- jb_extract_draws_array(raw_arr, pars = "beta")
+  expect_equal(dim(out_one), c(n_iter, n_chains, 1L))
+  expect_equal(dimnames(out_one)$parameters, "beta")
+  expect_false(jaspNg::jasp_has_externalptr(out_one))
+
+  # Partial pars match keeps matched params; non-matching pars errors clearly
+  out_partial <- jb_extract_draws_array(raw_arr, pars = c("alpha", "nonexistent"))
+  expect_equal(dimnames(out_partial)$parameters, "alpha")
+  expect_error(jb_extract_draws_array(raw_arr, pars = c("does_not_exist")), "None of the requested parameters")
+
+  # 2. 2D numeric matrix heuristics: named [iter, param] vs unnamed [iter, chain]
+  mat_param <- cbind(alpha = rnorm(30L), beta = rnorm(30L))
+  out_mp <- jb_extract_draws_array(mat_param, pars = "beta")
+  expect_equal(dim(out_mp), c(30L, 1L, 1L))
+  expect_equal(dimnames(out_mp)$chains, "chain:1")
+  expect_equal(dimnames(out_mp)$parameters, "beta")
+  expect_false(jaspNg::jasp_has_externalptr(out_mp))
+
+  mat_chain <- matrix(rnorm(30L * 4L), nrow = 30L, ncol = 4L)
+  out_mc <- jb_extract_draws_array(mat_chain)
+  expect_equal(dim(out_mc), c(30L, 4L, 1L))
+  expect_equal(dimnames(out_mc)$parameters, "theta")
+  expect_false(jaspNg::jasp_has_externalptr(out_mc))
+
+  mat_chain_named <- matrix(
+    rnorm(30L * 2L), nrow = 30L, ncol = 2L,
+    dimnames = list(iterations = NULL, chains = c("c1", "c2"))
+  )
+  out_mcn <- jb_extract_draws_array(mat_chain_named)
+  expect_equal(dim(out_mcn), c(30L, 2L, 1L))
+  expect_equal(dimnames(out_mcn)$chains, c("c1", "c2"))
+  expect_equal(dimnames(out_mcn)$parameters, "theta")
+
+  # 3. coda-style mcmc and mcmc.list mocks (no hard coda dependency!)
+  make_mcmc_mock <- function(mat) {
+    structure(mat, mcpar = c(1L, nrow(mat), 1L), class = "mcmc")
+  }
+  ch1 <- make_mcmc_mock(raw_arr[, 1L, ])
+  ch2 <- make_mcmc_mock(raw_arr[, 2L, ])
+  ch3 <- make_mcmc_mock(raw_arr[, 3L, ])
+  mcmc_list_mock <- structure(list(ch1, ch2, ch3), class = "mcmc.list")
+
+  out_ml <- jb_extract_draws_array(mcmc_list_mock, pars = c("alpha", "sigma"))
+  expect_equal(dim(out_ml), c(n_iter, 3L, 2L))
+  expect_equal(dimnames(out_ml)$parameters, c("alpha", "sigma"))
+  expect_equal(out_ml[, 2L, "alpha"], raw_arr[, 2L, "alpha"], ignore_attr = TRUE)
+  expect_null(attr(out_ml, "mcpar"))
+  expect_false(jaspNg::jasp_has_externalptr(out_ml))
+
+  # 1-parameter vector mcmc mock & mcmc.list mock
+  mcmc_1p <- structure(rnorm(25L), mcpar = c(1L, 25L, 1L), class = "mcmc")
+  out_m1 <- jb_extract_draws_array(mcmc_1p)
+  expect_equal(dim(out_m1), c(25L, 1L, 1L))
+  expect_equal(dimnames(out_m1)$parameters, "theta")
+  expect_false(jaspNg::jasp_has_externalptr(out_m1))
+
+  out_single_mc <- jb_extract_draws_array(ch1, pars = "beta")
+  expect_equal(dim(out_single_mc), c(n_iter, 1L, 1L))
+  expect_equal(dimnames(out_single_mc)$parameters, "beta")
+  expect_false(jaspNg::jasp_has_externalptr(out_single_mc))
+
+  # 4. runjags-style mock (delegates to $mcmc)
+  runjags_mock <- structure(
+    list(mcmc = mcmc_list_mock, model = "model { y ~ dnorm(alpha, 1) }"),
+    class = "runjags"
+  )
+  out_rj <- jb_extract_draws_array(runjags_mock, pars = c("alpha", "beta"))
+  expect_equal(dim(out_rj), c(n_iter, 3L, 2L))
+  expect_equal(dimnames(out_rj)$parameters, c("alpha", "beta"))
+  expect_false(jaspNg::jasp_has_externalptr(out_rj))
+
+  # 5. stanfit-style S3 mock carrying extra environment attribute (stripped cleanly)
+  stanfit_mock <- structure(raw_arr, class = "stanfit", misc = new.env(parent = emptyenv()))
+  out_sf <- jb_extract_draws_array(stanfit_mock, pars = c("beta", "sigma"))
+  expect_equal(dim(out_sf), c(n_iter, n_chains, 2L))
+  expect_equal(dimnames(out_sf)$parameters, c("beta", "sigma"))
+  expect_null(attr(out_sf, "misc"))
+  expect_identical(class(out_sf), "array")
+  expect_false(jaspNg::jasp_has_externalptr(out_sf))
+
+  # 6. Plain lists containing $mcmc or $samples
+  out_list_mcmc <- jb_extract_draws_array(list(mcmc = mcmc_list_mock))
+  expect_equal(dim(out_list_mcmc), c(n_iter, n_chains, 3L))
+  expect_false(jaspNg::jasp_has_externalptr(out_list_mcmc))
+
+  out_list_samples <- jb_extract_draws_array(list(samples = raw_arr), pars = "alpha")
+  expect_equal(dim(out_list_samples), c(n_iter, n_chains, 1L))
+  expect_false(jaspNg::jasp_has_externalptr(out_list_samples))
+
+  # 7. Seamless round-trip into jb_mcmc_diagnostics()
+  diag_rt <- jb_mcmc_diagnostics(out_rj, max_lag = 10L)
+  expect_equal(diag_rt$summary$parameter, c("alpha", "beta"))
+  expect_equal(diag_rt$summary$n_iter, c(n_iter, n_iter))
+  expect_equal(diag_rt$summary$n_chains, c(n_chains, n_chains))
+
+  # 8. Error handling on invalid inputs
+  expect_error(jb_extract_draws_array(NULL))
+  expect_error(jb_extract_draws_array(list()))
+  expect_error(jb_extract_draws_array("not_draws"))
 })

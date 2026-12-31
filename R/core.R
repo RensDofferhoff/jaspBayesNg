@@ -140,13 +140,27 @@ jb_compute_php_from_log_bfs <- function(log_bfs, prior_weights = NULL) {
   out
 }
 
-#' Normalize JASP alternative option strings to `"two-sided"`, `"greater"`, or `"less"`.
+#' Normalize JASP alternative/hypothesis strings to `"two-sided"`, `"greater"`, or `"less"`.
+#'
+#' Accepts `NULL`, `"two-sided"` / `"twoSided"`, `"greater"` / `"plus"` / `"+"` /
+#' `"right"` / `"positive"` / `"hplus"` / `"h+"`, and `"less"` / `"minus"` / `"-"` /
+#' `"left"` / `"negative"` / `"hminus"` / `"h-"`.
 #' @export
 jb_normalize_hypothesis <- function(alt) {
+  if (is.null(alt) || length(alt) == 0L || is.na(alt[1L])) return("two-sided")
   s <- tolower(trimws(as.character(alt)[1L]))
-  if (s %in% c("greater", "right", "positive", "plus", "hplus")) return("greater")
-  if (s %in% c("less", "left", "negative", "minus", "hminus")) return("less")
+  if (s %in% c("greater", "right", "positive", "plus", "hplus", "+", "h+")) return("greater")
+  if (s %in% c("less", "left", "negative", "minus", "hminus", "-", "h-")) return("less")
   "two-sided"
+}
+
+.jb_normalize_bf_type <- function(bf_type) {
+  if (is.null(bf_type) || length(bf_type) == 0L || is.na(bf_type[1L])) {
+    return("BF10")
+  }
+  bt <- as.character(bf_type)[1L]
+  if (bt %in% c("BF10", "BF01", "LogBF10")) return(bt)
+  "BF10"
 }
 
 #' Convert raw `BF10` (or exact `log_bf10`) into requested display scale (`BF10`, `BF01`, `LogBF10`).
@@ -154,8 +168,7 @@ jb_normalize_hypothesis <- function(alt) {
 #' Vectorized wrapper around `jaspGraphsNg::jg_bf_display_value(..., allow_nan = TRUE)`.
 #' @export
 jb_recode_bf <- function(bf10 = NA_real_, bf_type = "BF10", log_bf10 = NULL) {
-  bt <- as.character(bf_type)[1L]
-  if (!(bt %in% c("BF10", "BF01", "LogBF10"))) bt <- "BF10"
+  bt <- .jb_normalize_bf_type(bf_type)
   n <- max(length(bf10), if (is.null(log_bf10)) 0L else length(log_bf10))
   if (n == 0L) return(numeric(0))
   b_vec <- rep_len(as.numeric(bf10), n)
@@ -171,19 +184,51 @@ jb_recode_bf <- function(bf10 = NA_real_, bf_type = "BF10", log_bf10 = NULL) {
 }
 
 #' Return formatted Bayes factor column header via `jaspGraphsNg::jg_bf_symbol`.
+#'
+#' Supports directional hypotheses (`"greater"` / `"plus"` / `"+"` yielding `BF₊₀`, `BF₀₊`,
+#' `log(BF₊₀)` and `"less"` / `"minus"` / `"-"` yielding `BF₋₀`, `BF₀₋`, `log(BF₋₀)`).
+#' Passing `hypothesis = NULL` or `"two-sided"` returns the standard two-sided symbols
+#' (`BF₁₀`, `BF₀₁`, `log(BF₁₀)`). The optional `alternative` parameter is retained as a
+#' backwards-compatible alias for `hypothesis`.
+#'
+#' @param bf_type One of `"BF10"`, `"BF01"`, or `"LogBF10"` (defaults to `"BF10"`).
+#' @param hypothesis Optional hypothesis direction (`NULL`, `"two-sided"`, `"greater"` / `"plus"` / `"+"`,
+#'   or `"less"` / `"minus"` / `"-"`).
+#' @param alternative Backwards-compatible alias for `hypothesis` used only when `hypothesis` is `NULL`.
+#' @return Length-1 character vector containing the Unicode-formatted Bayes factor header.
 #' @export
-jb_bf_header <- function(bf_type = "BF10", alternative = "two-sided") {
-  bt <- as.character(bf_type)[1L]
-  if (!(bt %in% c("BF10", "BF01", "LogBF10"))) bt <- "BF10"
-  jaspGraphsNg::jg_bf_symbol(bt, hypothesis = jb_normalize_hypothesis(alternative))
+jb_bf_header <- function(bf_type = c("BF10", "BF01", "LogBF10"),
+                         hypothesis = NULL,
+                         alternative = NULL) {
+  bt <- .jb_normalize_bf_type(bf_type)
+  hyp_raw <- if (!is.null(hypothesis)) hypothesis else alternative
+  jaspGraphsNg::jg_bf_symbol(bt, hypothesis = jb_normalize_hypothesis(hyp_raw))
 }
 
-#' Return formatted inclusion Bayes factor column header via `jaspGraphsNg::jg_bf_incl_symbol`.
+#' Return formatted inclusion Bayes factor column header matching `jaspGraphsNg::jg_bf_incl_symbol`.
+#'
+#' Passing `hypothesis = NULL` or `"two-sided"` delegates directly to
+#' `jaspGraphsNg::jg_bf_incl_symbol` (`BFᵢₙcₗ`, `BFₑₓcₗ`, `log(BFᵢₙcₗ)`).
+#' Directional hypotheses append the matching Unicode subscript (`₊` for `"greater"` / `"plus"` / `"+"`
+#' and `₋` for `"less"` / `"minus"` / `"-"`), yielding `BFᵢₙcₗ₊`, `BFₑₓcₗ₊`, `log(BFᵢₙcₗ₊)` or
+#' `BFᵢₙcₗ₋`, `BFₑₓcₗ₋`, `log(BFᵢₙcₗ₋)`.
+#'
+#' @param bf_type One of `"BF10"`, `"BF01"`, or `"LogBF10"` (defaults to `"BF10"`).
+#' @param hypothesis Optional hypothesis direction (`NULL`, `"two-sided"`, `"greater"` / `"plus"` / `"+"`,
+#'   or `"less"` / `"minus"` / `"-"`).
+#' @return Length-1 character vector containing the Unicode-formatted inclusion BF header.
 #' @export
-jb_bf_incl_header <- function(bf_type = "BF10") {
-  bt <- as.character(bf_type)[1L]
-  if (!(bt %in% c("BF10", "BF01", "LogBF10"))) bt <- "BF10"
-  jaspGraphsNg::jg_bf_incl_symbol(bt)
+jb_bf_incl_header <- function(bf_type = c("BF10", "BF01", "LogBF10"),
+                              hypothesis = NULL) {
+  bt <- .jb_normalize_bf_type(bf_type)
+  hyp <- jb_normalize_hypothesis(hypothesis)
+  if (hyp == "two-sided") {
+    return(jaspGraphsNg::jg_bf_incl_symbol(bt))
+  }
+  dir_sub <- if (hyp == "greater") "\u208a" else "\u208b"
+  if (bt == "BF01") return(paste0("BF\u2091\u2093c\u2097", dir_sub))
+  if (bt == "LogBF10") return(paste0("log(BF\u1d62\u2099c\u2097", dir_sub, ")"))
+  paste0("BF\u1d62\u2099c\u2097", dir_sub)
 }
 
 #' Vectorized Vovk-Sellke Maximum p-Ratio upper bound on BF10: `1 / (-e * p * ln(p))` for `0 < p < 1/e`.
